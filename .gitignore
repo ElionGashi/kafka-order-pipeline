@@ -9,3 +9,9 @@ __pycache__/
 node_modules/
 dist/
 *.log
+.env
+.env.*
+!.env.example
+build/
+*.sqlite
+*.sqlite3
