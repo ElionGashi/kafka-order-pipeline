@@ -14,7 +14,9 @@ dependencies = [
 ]
 
 [project.scripts]
-orderpipe = "orderpipe:main"
+orderpipe-api = "orderpipe.api:main"
+orderpipe-worker = "orderpipe.worker:main"
+orderpipe-topics = "orderpipe.topics:main"
 
 [build-system]
 requires = ["uv_build>=0.12.6,<0.13.0"]
@@ -22,6 +24,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
+    "httpx2>=2.18.1",
     "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs a running Kafka broker on KAFKA_BOOTSTRAP (default localhost:9092)"]
