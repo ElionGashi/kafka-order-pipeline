@@ -48,6 +48,9 @@ class Worker:
             "bootstrap.servers": settings.bootstrap,
             "group.id": settings.group_id,
             "enable.auto.commit": False,  # we commit after the outcome is safely published
+            # A crashed worker's partitions move to the others after 10s (default 45s).
+            # Lower = faster failover but more false alarms on a GC pause or slow network.
+            "session.timeout.ms": 10000,
             "auto.offset.reset": "earliest",
         })
         self.producer = Producer({
@@ -120,7 +123,7 @@ class Worker:
         except Exception as exc:  # noqa: BLE001 - route_failure decides what is fatal
             route = route_failure(exc, attempt, self.s.max_attempts, first_attempt)
             if route is Route.RETRY:
-                self._send_retry(msg, attempt, exc)
+                self._send_retry(msg, attempt, first_attempt, exc)
             else:
                 self._send_dlq(msg, attempt, exc)
         else:
@@ -136,8 +139,8 @@ class Worker:
         # batching. See INTERVIEW_NOTES.md for the trade-off.
         self.consumer.commit(message=msg, asynchronous=False)
 
-    def _send_retry(self, msg: Message, attempt: int, exc: Exception) -> None:
-        delay = backoff_ms(attempt, self.s.retry_base_ms, self.s.retry_cap_ms) / 1000
+    def _send_retry(self, msg: Message, attempt: int, first_attempt: int, exc: Exception) -> None:
+        delay = retry_delay_s(attempt, first_attempt, self.s)
         retry_at = time.time() + delay
         headers = with_headers(
             msg.headers(), attempt=attempt + 1, retry_at=f"{retry_at:.3f}", last_error=str(exc)[:300],
@@ -182,6 +185,12 @@ class Worker:
             # Don't commit the offset. Crash, restart, and the message is processed
             # again, which is safe because of the dedupe table.
             raise KafkaException(f"outcome not acknowledged by broker: {errors or remaining}")
+
+
+def retry_delay_s(attempt: int, first_attempt: int, s: Settings) -> float:
+    """Backoff counts from the start of the current budget, so a DLQ replay
+    starts again at the base delay instead of the capped maximum."""
+    return backoff_ms(attempt - first_attempt + 1, s.retry_base_ms, s.retry_cap_ms) / 1000
 
 
 def _key(msg: Message) -> str:

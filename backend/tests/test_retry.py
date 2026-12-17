@@ -28,3 +28,14 @@ def test_a_dlq_replay_gets_a_fresh_budget():
     assert route_failure(TransientError(), attempt=5, max_attempts=4, first_attempt=5) is Route.RETRY
     assert route_failure(TransientError(), attempt=7, max_attempts=4, first_attempt=5) is Route.RETRY
     assert route_failure(TransientError(), attempt=8, max_attempts=4, first_attempt=5) is Route.DLQ
+
+
+def test_backoff_restarts_after_a_replay():
+    from orderpipe.config import Settings
+    from orderpipe.worker import retry_delay_s
+
+    s = Settings(retry_base_ms=2000, retry_cap_ms=30000)
+    assert retry_delay_s(attempt=1, first_attempt=1, s=s) == 2.0
+    # Replayed after 4 attempts: attempt 5 is the first of the new budget -> base delay, not 30s.
+    assert retry_delay_s(attempt=5, first_attempt=5, s=s) == 2.0
+    assert retry_delay_s(attempt=6, first_attempt=5, s=s) == 4.0
