@@ -18,15 +18,19 @@ class Route(str, Enum):
     DLQ = "dlq"
 
 
-def route_failure(error: Exception, attempt: int, max_attempts: int) -> Route:
+def route_failure(error: Exception, attempt: int, max_attempts: int, first_attempt: int = 1) -> Route:
     """`attempt` is the 1-based number of the attempt that just failed.
+
+    `first_attempt` is where the current retry budget started. It is 1 for a
+    new message; a replay from the DLQ continues the attempt count but starts
+    a fresh budget, so `attempt - first_attempt + 1` is the attempt within it.
 
     Unknown exceptions are treated as transient: a bug that slips through is
     retried a few times and then parked in the DLQ, never silently dropped.
     """
     if isinstance(error, PermanentError):
         return Route.DLQ
-    if attempt >= max_attempts:
+    if attempt - first_attempt + 1 >= max_attempts:
         return Route.DLQ
     return Route.RETRY
 

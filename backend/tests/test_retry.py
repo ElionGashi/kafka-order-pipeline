@@ -21,3 +21,10 @@ def test_backoff_is_exponential_and_capped():
     assert [backoff_ms(n, 1000, 5000) for n in range(1, 6)] == [1000, 2000, 4000, 5000, 5000]
     with pytest.raises(ValueError):
         backoff_ms(0, 1000, 5000)
+
+
+def test_a_dlq_replay_gets_a_fresh_budget():
+    # Died at attempt 4 and replayed: attempts 5-7 retry, and the 4th one in the new budget goes to the DLQ.
+    assert route_failure(TransientError(), attempt=5, max_attempts=4, first_attempt=5) is Route.RETRY
+    assert route_failure(TransientError(), attempt=7, max_attempts=4, first_attempt=5) is Route.RETRY
+    assert route_failure(TransientError(), attempt=8, max_attempts=4, first_attempt=5) is Route.DLQ
