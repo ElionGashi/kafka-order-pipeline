@@ -1,0 +1,23 @@
+import pytest
+
+from orderpipe.retry import PermanentError, Route, TransientError, backoff_ms, route_failure
+
+
+def test_transient_errors_retry_until_the_last_attempt():
+    assert route_failure(TransientError(), attempt=1, max_attempts=4) is Route.RETRY
+    assert route_failure(TransientError(), attempt=3, max_attempts=4) is Route.RETRY
+    assert route_failure(TransientError(), attempt=4, max_attempts=4) is Route.DLQ
+
+
+def test_permanent_errors_skip_retries():
+    assert route_failure(PermanentError(), attempt=1, max_attempts=4) is Route.DLQ
+
+
+def test_unknown_errors_are_retried_not_dropped():
+    assert route_failure(KeyError("bug"), attempt=1, max_attempts=4) is Route.RETRY
+
+
+def test_backoff_is_exponential_and_capped():
+    assert [backoff_ms(n, 1000, 5000) for n in range(1, 6)] == [1000, 2000, 4000, 5000, 5000]
+    with pytest.raises(ValueError):
+        backoff_ms(0, 1000, 5000)
